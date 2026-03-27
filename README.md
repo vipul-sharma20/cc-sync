@@ -1,50 +1,85 @@
 # cc-sync
 
-Sync conversation history between [OpenAI Codex CLI](https://github.com/openai/codex) and [Claude Code](https://github.com/anthropics/claude-code).
+Sync `/resume` history between Codex CLI and Claude Code. Conversations
+imported into either tool show up in its `/resume` picker with full user +
+assistant message history.
 
 ## Install
 
 ```bash
-pipx install .
-# or
+# pipx (recommended, isolated env)
+pipx install git+https://github.com/vipul-sharma20/cc-sync.git
+
+# or from a local clone
 pip install -e .
-# or just run directly
-python cc_sync.py status
+
+# or skip installing entirely
+python3 -m cc_sync status
 ```
+
+No dependencies outside the Python 3.10+ standard library.
 
 ## Usage
 
 ```bash
-# Check what you have
+# see what you have
 cc-sync status
 
-# Preview what would be imported
+# preview before writing anything
 cc-sync codex-to-claude --dry-run
 cc-sync claude-to-codex --dry-run
 
-# Run it
+# import
 cc-sync codex-to-claude
 cc-sync claude-to-codex
 ```
 
-Backups are created automatically before any writes.
+Both directions can be run independently or together. Order doesn't matter.
 
 ## What gets synced
 
-- User messages and assistant text responses
-- Session metadata (cwd, timestamps)
-- Sessions are registered in Codex's sqlite index so they appear in `/resume`
+User messages and assistant text responses, session metadata (cwd, timestamps),
+and — for the Codex direction — sqlite thread registration so sessions appear
+in `/resume`.
 
-What doesn't transfer: tool calls, file diffs, reasoning tokens, usage stats. These are tool-specific and wouldn't be actionable in the other tool anyway.
+Tool calls, file diffs, reasoning tokens, and usage stats are not transferred.
+They're tool-specific and not actionable on the other side.
 
-## Dedup
+## Idempotency
 
-Re-running is safe. Imported sessions are tagged (`version: 0.0.0-cc-sync-import` in Claude Code, `originator: cc_sync_import` in Codex) and skipped on subsequent runs.
+Re-running is safe. Each import embeds the source session ID (`sourceId` in
+Claude Code entries, `source_session_id` in Codex session_meta). Subsequent
+runs detect these and skip already-imported sessions.
 
-## Custom data dirs
+```
+$ cc-sync codex-to-claude
+  0 converted, 20 skipped (already imported)
+```
+
+## Backups
+
+Backups are created automatically before every write operation. Codex's
+`history.jsonl` and `state_5.sqlite` are copied with a `.bak.<timestamp>`
+suffix. Backups are never cleaned up automatically.
+
+## Custom data directories
 
 ```bash
 cc-sync --codex-home /path/to/.codex --claude-home /path/to/.claude status
 ```
 
-Or set `CODEX_HOME` / `CLAUDE_HOME` env vars.
+Or via environment variables: `CODEX_HOME`, `CLAUDE_HOME`.
+
+## Project structure
+
+```
+cc_sync/
+    cli.py          entry point, argument parsing
+    commands.py     codex_to_claude, claude_to_codex, show_status
+    parsers.py      read Codex/Claude Code session JSONL into a common format
+    builders.py     produce session files in the target tool's format
+    dedup.py        scan for already-imported source session IDs
+    codex_db.py     register imported threads in Codex's sqlite index
+    paths.py        resolve data directories
+    constants.py    shared import tags
+```
